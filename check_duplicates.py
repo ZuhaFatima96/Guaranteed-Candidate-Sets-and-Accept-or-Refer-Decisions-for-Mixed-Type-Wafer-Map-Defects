@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""Check MixedWM38 (or WM-811K after prepare_wm811k.py) for repeated wafer maps, and for test maps that also appear
-in training.
+"""Finds repeated maps in MixedWM38 (or WM-811K) and test maps with copies in training, which inflate test
+accuracy. On Kaggle with a GPU:
 
-If test maps have copies (or near copies) in the training set, test accuracy is inflated.
-Run on Kaggle with a GPU (step 3 compares every test map with every training map):
     !python check_duplicates.py --data {data_path}
 """
 import argparse
@@ -24,11 +22,11 @@ train_idx, _, test_idx = get_split(data)  # the same split as training
 
 
 def turned_copies(m):
-    """The 8 ways a wafer map can be rotated or flipped."""
+    """The 8 rotations and flips of a map."""
     return [np.rot90(v, k) for v in (m, m.T) for k in range(4)]
 
 
-# 1. Exact copies: the same map, as is, and also after rotating or flipping
+# 1. exact copies, also after turning
 exact_key = [m.tobytes() for m in maps]
 turned_key = [min(v.tobytes() for v in turned_copies(m)) for m in maps]
 
@@ -41,13 +39,13 @@ for name, keys in [("as is", exact_key), ("after rotating or flipping", turned_k
     print(f"Copies {name}: {sum(len(g) for g in repeated)} of {len(maps)} maps are in a group of copies "
           f"({len(repeated)} groups; {conflicts} groups disagree on the labels)")
 
-# 2. Leakage: test maps whose copy is in the training set
+# 2. leakage: test maps with a copy in training
 for name, keys in [("as is", exact_key), ("after rotating or flipping", turned_key)]:
     train_keys = {keys[i] for i in train_idx}
     leaked = sum(keys[i] in train_keys for i in test_idx)
     print(f"Test maps with a copy in training ({name}): {leaked} of {len(test_idx)} ({100 * leaked / len(test_idx):.2f}%)")
 
-# 3. Near copies: for each test map, how many failed dies differ from its closest training map
+# 3. near copies: failed dies that differ from the closest training map
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 fail = torch.from_numpy((maps >= 2).reshape(len(maps), -1)).float().to(device)  # 1 where a die failed
 train_fail = fail[torch.from_numpy(train_idx).to(device)]

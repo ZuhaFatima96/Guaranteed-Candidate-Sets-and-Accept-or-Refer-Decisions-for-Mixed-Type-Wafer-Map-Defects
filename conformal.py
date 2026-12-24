@@ -1,19 +1,9 @@
 #!/usr/bin/env python3
-"""Candidate sets with a guarantee, and accept-or-refer decisions, over the real label combinations.
+"""Candidate sets with a coverage guarantee, and accept-or-refer decisions, over the real label combinations.
 
-The model gives every test map a probability for each real combination (38 in MixedWM38). The test maps are split
-at random into two halves: one half (calibration) sets the cut-offs, the other half checks them. This is repeated
-(200 times by default) and the averages are printed. The validation maps are not used, because they already chose
-the training epoch.
-
-1. Candidate sets (split conformal prediction): keep every combination whose probability is at least 1 - q, where
-   q is set on the calibration half so that the true combination is in the set for at least 1 - alpha of the maps.
-2. Accept or refer: accept the top combination when its probability is at least t, otherwise send the wafer to an
-   engineer. t is the loosest threshold whose error rate among accepted maps is at most r with 95% confidence
-   (selection with guaranteed risk, Geifman and El-Yaniv, 2017).
-
-For comparison, sets are also made per label (8 separate yes/no questions with one shared cut-off), and the same
-per-label sets with the impossible combinations taken out.
+Sets keep every combination with probability >= 1 - q (split conformal). A wafer is accepted when its top
+probability is >= t, the loosest threshold with error <= r among accepted maps at 95% confidence (Learn then
+Test). Both are set on a random half of the test maps and checked on the other half, 200 times by default.
 
 python evaluate.py --data Wafer_Map_Datasets.npz --ckpt runs/x/best.pt --decode --tta --save-probs runs/x/probs_tta.npz
 python conformal.py --probs runs/x/probs_tta.npz
@@ -28,52 +18,55 @@ from evaluate import combination_scores
 
 
 def load(path):
-    """The probability of each real combination for every map, the index of the true one, and the raw outputs."""
+    """Probability of each real combination per map, the index of the true one, and the raw outputs."""
     d = np.load(path)
     labels = d["labels"]
     valid_sets = d["valid_sets"] if "valid_sets" in d else np.unique(labels, axis=0)
     if "head" in d and str(d["head"]) == "softmax":
-        set_probs = d["probs"]  # the softmax head already gives one probability per real combination
+        set_probs = d["probs"]  # softmax head: already one probability per combination
     else:
         count = torch.from_numpy(d["count_probs"]).double() if "count_probs" in d else None
         scores = combination_scores(torch.from_numpy(d["probs"]).double(), torch.from_numpy(valid_sets).double(), count)
-        set_probs = torch.softmax(scores, dim=1).numpy()  # (maps, 38), each row adds up to 1
+        set_probs = torch.softmax(scores, dim=1).numpy()  # (maps, 38), rows sum to 1
     match = (labels[:, None, :] == valid_sets[None]).all(-1)
     assert match.any(1).all(), "some test maps have a combination the model never saw in training"
     return set_probs, match.argmax(1), d["probs"], labels, valid_sets
 
 
 def cutoff(scores, alpha):
-    """The conformal cut-off: the k-th smallest of the n calibration scores, with k = ceil((n + 1)(1 - alpha)).
-    With too few calibration maps for this alpha (k > n), nothing can be ruled out, so the cut-off is infinite."""
+    """Conformal cut-off: the k-th smallest calibration score, k = ceil((n + 1)(1 - alpha)); infinite if k > n."""
     k = int(np.ceil((len(scores) + 1) * (1 - alpha)))
     return np.sort(scores)[k - 1] if k <= len(scores) else np.inf
 
 
+GRID = 1 - 10.0 ** (-np.arange(601) / 100)  # fixed in advance: 100 thresholds per decade of 1 - t
+STARTS = list(range(600, -1, -50))  # 13 starts, two per decade
+
+
+def upper_bounds(conf, wrong, level):
+    """Clopper-Pearson upper bound (confidence 1 - level) on the error among maps with conf >= t, for every t."""
+    order = np.argsort(-conf)
+    n = np.searchsorted(-conf[order], -GRID, side="right")  # maps with conf >= t
+    k = np.concatenate([[0], np.cumsum(wrong[order])])[n]  # the wrong ones among them
+    return np.where(k < n, beta.ppf(1 - level, k + 1, np.maximum(n - k, 1)), 1.0)
+
+
 def choose_threshold(conf, wrong, r, delta=0.05):
-    """Accept-or-refer threshold: the loosest one whose error rate among accepted maps is at most r, with
-    confidence 1 - delta. A binary search over the calibration maps' confidences tests ceil(log2 n) thresholds; each
-    test uses the exact (Clopper-Pearson) upper bound at confidence 1 - delta / steps, so all of them hold together.
-    Returns infinity (accept nothing) if no tested threshold passes."""
-    sorted_conf = np.sort(conf)
-    steps = int(np.ceil(np.log2(len(conf))))
-    low, high = 0, len(conf) - 1
-    chosen = np.inf
-    for _ in range(steps):
-        z = int(np.ceil((low + high) / 2))
-        accepted = conf >= sorted_conf[z]
-        n, k = accepted.sum(), wrong[accepted].sum()
-        bound = beta.ppf(1 - delta / steps, k + 1, n - k) if k < n else 1.0  # upper bound on the error rate
-        if bound < r:
-            chosen, high = sorted_conf[z], z  # passed: try a looser threshold
-        else:
-            low = z  # failed: try a stricter one
-    return chosen
+    """Loosest threshold whose error among accepted maps is <= r at confidence 1 - delta (Learn then Test).
+    Each of the 13 walks goes from strict to loose and stops at its first failure, at confidence 1 - delta/13.
+    Returns infinity (accept nothing) if no threshold passes."""
+    bounds = upper_bounds(conf, wrong, delta / len(STARTS))
+    passed = []
+    for start in STARTS:
+        for i in range(start, -1, -1):
+            if bounds[i] >= r:
+                break
+            passed.append(GRID[i])
+    return min(passed) if passed else np.inf
 
 
 def per_label_sets(cal_probs, cal_labels, test_probs, alpha):
-    """8 separate yes/no questions with one shared cut-off (through the max, so all 8 are covered together).
-    Returns which answers are still possible for each defect: yes (present) and no (absent)."""
+    """Per-label sets: 8 yes/no questions with one shared cut-off. Returns the possible yes and no answers."""
     p_true = np.where(cal_labels == 1, cal_probs, 1 - cal_probs)
     q8 = cutoff((1 - p_true).max(1), alpha)
     yes = (1 - test_probs <= q8) | (test_probs >= 0.5)  # the usual 0.5 answer is always kept
@@ -91,7 +84,7 @@ def main():
     set_probs, true, probs, labels, valid_sets = load(args.probs)
     top, conf = set_probs.argmax(1), set_probs.max(1)
     wrong = top != true
-    sigmoid = probs.shape[1] == 8  # the per-label comparison needs the 8 defect probabilities
+    sigmoid = probs.shape[1] == 8  # per-label sets need the 8 defect probabilities
     print(f"{len(set_probs)} test maps, {len(valid_sets)} combinations | accuracy {100 * (1 - wrong.mean()):.2f}%"
           f" (plain, over all maps) | {args.repeats} random halves")
 
@@ -109,7 +102,7 @@ def main():
             if sigmoid:
                 yes, no = per_label_sets(probs[cal], labels[cal], probs[test], alpha)
                 covered8 = np.where(labels[test] == 1, yes, no).all(1)
-                size8 = (yes.astype(int) + no).prod(1)  # how many combinations the per-label set holds
+                size8 = (yes.astype(int) + no).prod(1)  # combinations in the per-label set
                 real8 = np.where(valid_sets[None] == 1, yes[:, None], no[:, None]).all(-1).sum(1)  # how many are real
                 row += [covered8.mean(), size8.mean(), real8.mean()]
             sets_rows.append(row)

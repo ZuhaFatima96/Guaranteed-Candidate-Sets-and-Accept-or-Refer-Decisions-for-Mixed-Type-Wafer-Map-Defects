@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Tests a trained model. Prints the accuracy (exact match) averaged over the 38 label combinations, precision,
-recall and F1 (also averaged over the 38), how many outputs are impossible combinations, and accuracy by group.
+"""Tests a trained model: accuracy averaged over the label combinations, precision, recall and F1, impossible
+outputs, and accuracy by number of defects.
 
 python evaluate.py --data Wafer_Map_Datasets.npz --ckpt runs/x/best.pt --radius --decode --tta
 python evaluate.py --data Wafer_Map_Datasets.npz --ckpt runs/softmax/best.pt --head softmax --tta --save-probs p.npz
@@ -16,9 +16,8 @@ from model import add_model_args, build_model
 
 
 def predict(model, maps, tta=False, batch_size=512, head="sigmoid"):
-    """Defect probabilities (maps, 8) and count probabilities (maps, 5), or (maps, 0) without the count head.
-    With the softmax head: the probability of each real combination (maps, combinations), and no counts.
-    With tta, everything is averaged over the 8 rotated and flipped versions of each map."""
+    """Defect probabilities (maps, 8) and count probabilities (maps, 5 or 0); with the softmax head, one probability
+    per combination. With tta, averaged over the 8 turned versions of each map."""
     model.eval()
     probs, counts = [], []
     with torch.no_grad():
@@ -34,25 +33,24 @@ def predict(model, maps, tta=False, batch_size=512, head="sigmoid"):
 
 
 def combination_scores(probs, valid_sets, count_probs=None):
-    """Log-probability (up to a constant) of each real combination, for every map: (maps, 38).
-    A softmax over these scores gives the probability of each combination."""
+    """Log-probability (up to a constant) of each real combination for every map: (maps, 38)."""
     p = probs.clamp(1e-6, 1 - 1e-6)
-    # sum of log p for the defects the combination has, and log(1 - p) for the ones it doesn't
+    # log p for the defects present, log(1 - p) for the absent ones
     scores = torch.log(p) @ valid_sets.T + torch.log(1 - p) @ (1 - valid_sets).T
     if count_probs is not None and count_probs.shape[1] > 0:
-        # with the count head: also add log P(this many defects)
+        # count head: also add log P(this many defects)
         scores = scores + torch.log(count_probs.clamp_min(1e-6))[:, valid_sets.sum(1).long()]
     return scores
 
 
 def decode(probs, valid_sets, count_probs=None):
-    """My decoding: instead of switching each label on at 0.5, pick the most likely of the real combinations."""
+    """Decoding: pick the most likely real combination instead of thresholding each label at 0.5."""
     return valid_sets[combination_scores(probs, valid_sets, count_probs).argmax(1)]
 
 
 def metrics(pred, labels, valid_sets):
-    """Scores predicted label sets against the true ones, with each of the 38 combinations as one class."""
-    def which(y):  # index of each map's combination in valid_sets, or -1 if it isn't a real one (impossible)
+    """Scores predicted label sets with each combination as one class."""
+    def which(y):  # index in valid_sets, or -1 for an impossible combination
         match = (y[:, None, :] == valid_sets[None]).all(-1)
         return torch.where(match.any(1), match.float().argmax(1), -1).cpu().numpy()
 
@@ -72,7 +70,7 @@ def main():
     p.add_argument("--data", default="Wafer_Map_Datasets.npz", help="Path to the dataset .npz")
     p.add_argument("--ckpt", required=True, help="best.pt from train.py")
     add_model_args(p)
-    p.add_argument("--decode", action="store_true", help="My decoding: pick only real combinations")
+    p.add_argument("--decode", action="store_true", help="Decoding: pick only real combinations")
     p.add_argument("--tta", action="store_true", help="Average over the 8 rotated and flipped maps")
     p.add_argument("--split", default="test", choices=["test", "val"], help="val is only for the candidate sets")
     p.add_argument("--save-probs", help="Save the probabilities and the true labels to this .npz file")
@@ -83,19 +81,19 @@ def main():
     splits = load_splits(args.data)
     if args.holdout:
         splits = hold_out(splits, args.holdout.split(","))
-    valid_sets = torch.unique(splits["train"][1], dim=0).to(device)  # the 38 real combinations, from training maps
+    valid_sets = torch.unique(splits["train"][1], dim=0).to(device)  # the real combinations, from the training maps
     maps, labels = (t.to(device) for t in splits[args.split])
     model = build_model(args, len(valid_sets)).to(device)
     model.load_state_dict(torch.load(args.ckpt, map_location=device))
 
     probs, counts = predict(model, maps, tta=args.tta, head=args.head)
     if args.head == "softmax":
-        pred = valid_sets[probs.argmax(1)]  # already one probability per real combination
+        pred = valid_sets[probs.argmax(1)]  # already one probability per combination
     elif args.decode:
         print(f"Decoding over {len(valid_sets)} valid label sets")
         pred = decode(probs, valid_sets, counts)
     else:
-        pred = (probs >= 0.5).float()  # the usual rule: a defect is there if its probability is at least 0.5
+        pred = (probs >= 0.5).float()  # a defect is present if its probability >= 0.5
     m = metrics(pred, labels, valid_sets)
     if args.save_probs:
         np.savez(args.save_probs, probs=probs.cpu().numpy(), labels=labels.cpu().numpy(),
