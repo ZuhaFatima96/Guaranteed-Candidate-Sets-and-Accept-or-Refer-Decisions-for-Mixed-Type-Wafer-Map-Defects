@@ -42,8 +42,8 @@ Figure numbers below are the paper's (the Results and Discussion report numbers 
 | `table3.py` | `table3.csv` | Table III in one file, with the cut-off escapes of Fig. 4c (collects steps 7 and wm3) |
 | `fig_data.py` | `risk_coverage.csv` | Fig. 4a: error among the most confident test maps as more are accepted |
 
-Every table comes out identical to its copy in `results/tables/`, except `timing.csv`, which depends on the
-computer.
+Every table comes out identical to its copy in `results/tables/`; `timing.csv` has no copy there, as it depends on
+the computer.
 
 ## Notes
 

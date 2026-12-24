@@ -86,8 +86,8 @@ python run_all.py
 
 `run_all.py` runs the scripts in `analysis/` in order, each writing CSV files to `analysis/out/`, then the scripts
 in `figures/`, each drawing one figure into `figures/out/` (PDF, SVG and PNG). It needs no GPU and takes about ten
-minutes. Every table comes out identical to its copy in `results/tables/`, except `timing.csv`, which depends on the
-computer. `step13_examples.py` and `make_fig_examples.py` (supplementary Fig. S2) also need the WM-811K maps: make
+minutes. Every table comes out identical to its copy in `results/tables/`; `timing.csv` has no copy there, as it
+depends on the computer. `step13_examples.py` and `make_fig_examples.py` (supplementary Fig. S2) also need the WM-811K maps: make
 `wm811k.npz` first with `prepare_wm811k.py` (see Running).
 
 ### Commands for each table and figure
@@ -131,9 +131,10 @@ python table3.py                      # table3.csv: the whole table
 
 ```
 cd analysis
-python wm1_tables.py                  # wm811k_main_table.csv: accuracy, plain accuracy
+python wm1_tables.py                  # wm811k_main_table.csv: accuracy; wm811k_all_runs.csv: plain accuracy
 python step12_checks.py               # macro_f1.csv: macro F1
-python wm2_sets.py                    # wm811k_sets.csv, wm811k_accept_refer.csv: set size, one answer, accepted
+python wm2_sets.py                    # wm811k_sets.csv: set size and one answer at 99%
+python step7_baselines.py             # accept_by_seed.csv: accepted at an error of at most 1%
 python extra3_wm811k_checks.py        # wm811k_variants.csv (9-class softmax, resizing), lot_halves.csv
 python wm5_random_split.py            # random_vs_lot_split.csv: random split and exact copies
 ```

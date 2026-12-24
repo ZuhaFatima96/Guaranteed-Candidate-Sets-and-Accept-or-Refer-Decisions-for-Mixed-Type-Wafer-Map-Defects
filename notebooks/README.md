@@ -16,7 +16,7 @@ it runs the code as it was on GitHub at that time. The last column names the fol
 | `matched_baselines.ipynb` | 38-class softmax; RDP-Net with rotation/flip training; RDP-Net seed 5 (MixedWM38) | 3529, 1, 2; 3, 4, 5 | `matched_baselines` |
 | `unseen_combinations_convnext.ipynb` | The final model without four combinations; ConvNeXt-Tiny (MixedWM38) | 3529, 1, 2 | `unseen_combinations_convnext` |
 | `wm811k_extra_checks.ipynb` | WM-811K lots; 9-class softmax; resizing that keeps failing dies; fine-tuning with two learning rates, last layer only, and from scratch | 0, 1, 2; 3, 4 | `wm811k_extra_checks` |
-| `softmax_unseen_combinations.ipynb` | The 38-class softmax without the same four combinations as in `unseen_combinations_convnext` (MixedWM38) | 3529, 1, 2 | `softmax_unseen_combinations` |
+| `softmax_unseen_combinations.ipynb` | The 38-class softmax without the same four combinations as in `unseen_combinations_convnext` (MixedWM38) | 3529, 1, 2 | none (not used in the paper) |
 
 The last four notebooks run two models at a time, one on each of Kaggle's two T4 GPUs. Each needs the MixedWM38
 dataset, WM-811K (`LSWMD.pkl`) or the output of `final_runs.ipynb` as an input; its first cell says which.
