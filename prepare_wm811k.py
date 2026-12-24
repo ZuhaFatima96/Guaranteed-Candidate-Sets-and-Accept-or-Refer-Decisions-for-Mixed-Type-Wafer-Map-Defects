@@ -1,18 +1,13 @@
 #!/usr/bin/env python3
-"""Turns WM-811K (LSWMD.pkl: real wafer maps from a fab, one defect type per map) into the same format as
-MixedWM38, so train.py, evaluate.py, conformal.py and check_duplicates.py run on it unchanged:
+"""Converts WM-811K (LSWMD.pkl) into the MixedWM38 format, so the other scripts run on it unchanged.
 
-- arr_0: the wafer maps, resized to 52 x 52 (0 = no die, 1 = pass, 2 = fail, the same code as MixedWM38)
-- arr_1: the 8 defect labels (one of them is 1, or none of them for a "none" map)
-- split: 0 = train, 1 = val, 2 = test (about 72/8/20), made by lot, so the wafers of one lot stay in one split
-  (lots that share an identical map count as one lot, so no map is in two splits)
+arr_0: maps resized to 52x52 (0 = no die, 1 = pass, 2 = fail); arr_1: the 8 defect labels (all 0 for none);
+split: 0/1/2 = train/val/test (about 72/8/20), by lot, with lots that share an identical map kept together;
+lot, group, size: each map's lot, lot group and size in dies before resizing.
+Keeps every labelled defect map and a random share of the none maps.
 
-- lot, group, size: each map's lot, its group of lots (see above) and its size in dies before resizing
-
-Only labelled maps are kept: every defect map, and a random share of the "none" maps (85% of the labelled maps).
     python prepare_wm811k.py --pkl LSWMD.pkl --out wm811k.npz
-With --resize max, each of the 52 x 52 positions takes the highest code of the dies it covers, so no failing die
-is lost when a large map is shrunk (the split stays the same as with the default nearest-neighbour resize).
+With --resize max, each position keeps the highest code of the dies it covers, so no failing die is lost.
 """
 import argparse
 
@@ -26,7 +21,7 @@ from data import DEFECTS, SPLIT_SEED
 
 
 class OldPandas(pickle_compat.Unpickler):
-    """LSWMD.pkl was saved in 2015 with pandas 0.19, which kept its index classes in pandas.indexes."""
+    """LSWMD.pkl was saved with pandas 0.19, whose index classes lived in pandas.indexes."""
     def find_class(self, module, name):
         return super().find_class(module.replace("pandas.indexes.", "pandas.core.indexes."), name)
 
@@ -34,13 +29,13 @@ class OldPandas(pickle_compat.Unpickler):
 def read_lswmd(path):
     try:
         return pd.read_pickle(path)
-    except (ImportError, AttributeError, TypeError):  # newer pandas no longer knows where the old classes went
+    except (ImportError, AttributeError, TypeError):  # newer pandas moved the old classes
         with open(path, "rb") as f:
             return OldPandas(f).load()
 
 
 def label_of(failure_type):
-    """The failure type is stored as a nested array, e.g. [['Center']], or an empty one if the map has no label."""
+    """The failure type is a nested array, e.g. [['Center']], or empty for an unlabelled map."""
     values = np.asarray(failure_type, dtype=object).ravel()
     return values[0] if values.size else None
 
@@ -52,8 +47,7 @@ def resize(wafer):
 
 
 def resize_keep_fails(wafer):
-    """Resize to 52 x 52 so that each position takes the highest code (2 = fail) of the dies it covers.
-    Maps smaller than 52 dies across are enlarged as with nearest-neighbour."""
+    """Resize to 52x52 keeping the highest code (2 = fail) of the dies each position covers; small maps as nearest."""
     w = np.asarray(wafer, dtype=np.uint8)
     rows = (np.arange(52) * w.shape[0] / 52).astype(int)  # first source row of each new row
     cols = (np.arange(52) * w.shape[1] / 52).astype(int)
@@ -81,7 +75,7 @@ df = df[keep].reset_index(drop=True)
 maps = np.stack([resize(w) for w in df["waferMap"]])
 labels = np.array([[label == d for d in DEFECTS] for label in df["label"]], dtype=np.uint8)
 
-# lots that share an identical map are joined into one group, so no map can be in two splits (Tolani, 2026)
+# lots sharing an identical map form one group, so no map is in two splits (Tolani, 2026)
 joined = {lot: lot for lot in df["lotName"]}
 def group_of(lot):
     while joined[lot] != lot:
@@ -95,7 +89,7 @@ groups = np.array([group_of(lot) for lot in df["lotName"]])
 sizes = pd.Series(groups).value_counts()
 print(f"{df['lotName'].nunique()} lots -> {len(sizes)} groups after joining lots that share a map; largest: {sizes.iloc[0]} maps")
 
-# split by group, keeping the defect types balanced: 20% of the groups for test, then 10% of the rest for validation
+# split by group, stratified by defect type: 20% test, then 10% of the rest for validation
 kind = pd.factorize(df["label"])[0]
 rest, test = next(StratifiedGroupKFold(5, shuffle=True, random_state=args.seed).split(kind, kind, groups))
 _, val = next(StratifiedGroupKFold(10, shuffle=True, random_state=args.seed).split(rest, kind[rest], groups[rest]))
@@ -105,7 +99,7 @@ split[test], split[rest[val]] = 2, 1
 table = pd.crosstab(df["label"], pd.Series(split, name="split").map({0: "train", 1: "val", 2: "test"}))
 print(table[["train", "val", "test"]])
 assert (table > 0).all().all(), "a defect type is missing from one split: try another --seed"
-if args.resize == "max":  # the split above came from the nearest-neighbour maps, so it is the same
+if args.resize == "max":  # same split as with the nearest-neighbour maps
     maps = np.stack([resize_keep_fails(w) for w in df["waferMap"]])
 size = np.array([np.shape(w) for w in df["waferMap"]])  # rows and columns of dies before resizing
 np.savez_compressed(args.out, arr_0=maps, arr_1=labels, split=split, lot=pd.factorize(df["lotName"])[0],

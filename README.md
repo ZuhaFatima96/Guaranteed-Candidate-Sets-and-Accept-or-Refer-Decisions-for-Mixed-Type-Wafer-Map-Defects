@@ -1,7 +1,7 @@
-# PRISM-WM: Conformal Prediction Sets and Error-Controlled Accept-or-Refer Decisions for Mixed-Type Wafer Defect Recognition
+# Guaranteed Candidate Sets and Accept-or-Refer Decisions for Mixed-Type Wafer Map Defects
 
 Code for the paper of the same name (submitted to IEEE Transactions on Semiconductor Manufacturing).
-PRISM-WM turns a multi-label wafer map classifier's outputs into answers that are always real defect combinations,
+It turns a multi-label wafer map classifier's outputs into answers that are always real defect combinations,
 candidate sets with guaranteed coverage, and an accept-or-refer rule with a guaranteed error rate among the wafers
 it accepts.
 
@@ -40,6 +40,8 @@ Switches used only for comparisons and checks:
 | `show_attention.py` | Draws where each defect query looked |
 | `check_duplicates.py` | Looks for repeated maps and test maps that also appear in training |
 | `prepare_wm811k.py` | Converts WM-811K (real fab maps, one defect type each) to the same format, split by lot |
+| `analysis/` | Scripts that make every table and figure of the paper from the saved results (no GPU) |
+| `notebooks/` | The Kaggle notebooks that trained the models |
 
 ## Running
 
@@ -68,6 +70,16 @@ Fine-tuning a saved model on a few labelled maps, for example 500 WM-811K maps:
 ```
 python train.py --data wm811k.npz --out runs/ft500 --augment --init runs/final/best.pt --train-limit 500 --lr 1e-4
 ```
+
+## Reproducing the paper's tables
+
+Every run's logs and test probabilities are in `Candidate-Sets_results.zip` on this repository's Releases page. Unzip
+it here, so that `results/` sits next to `analysis/`, then run the scripts in `analysis/` in the order its README gives.
+They need no GPU, and every table comes out identical to the paper's and its supplementary material's (timing
+aside, which depends on the computer).
+
+The `notebooks/` folder holds the Kaggle notebooks that trained every model; `notebooks/README.md` says which
+results each one made.
 
 ## Credit
 

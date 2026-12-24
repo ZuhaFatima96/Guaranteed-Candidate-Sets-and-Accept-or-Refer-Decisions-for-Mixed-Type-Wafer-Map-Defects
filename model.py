@@ -1,4 +1,4 @@
-"""The network: torchvision's ResNet-18, set up for 52x52 wafer maps, with each of my parts behind a switch."""
+"""ResNet-18 (torchvision) for 52x52 wafer maps with switchable parts, and ConvNeXt-Tiny as a second network."""
 import torch
 import torch.nn as nn
 import torchvision
@@ -14,34 +14,32 @@ def add_radius(x):
 
 
 class WaferNet(nn.Module):
-    """ResNet-18 with 8 outputs, one per defect type. The switches:
-    radius: the radius channel; last_stride=1: the last feature map stays 4x4 instead of 2x2;
-    defect_queries: each defect pools its own features; count_head: also predict how many defects there are."""
+    """ResNet-18 with 8 outputs, one per defect type. Switches: radius channel, last_stride=1 (4x4 last feature map),
+    defect_queries (each defect pools its own features) and count_head (also predicts the number of defects)."""
 
     def __init__(self, radius=False, last_stride=2, defect_queries=False, count_head=False, outputs=8):
         super().__init__()
-        resnet = torchvision.models.resnet18(num_classes=outputs)  # random starting weights, not pretrained
-        # a wafer map has 1 input channel (2 with the radius), not the 3 colours of a photo
+        resnet = torchvision.models.resnet18(num_classes=outputs)  # not pretrained
+        # 1 input channel (2 with the radius), not 3 colours
         resnet.conv1 = nn.Conv2d(2 if radius else 1, 64, kernel_size=7, stride=2, padding=3, bias=False)
-        nn.init.kaiming_normal_(resnet.conv1.weight, mode="fan_out", nonlinearity="relu")  # same start as the rest
-        if last_stride == 1:  # the last stage doesn't halve the map: 4x4 positions instead of 2x2, same weights
+        nn.init.kaiming_normal_(resnet.conv1.weight, mode="fan_out", nonlinearity="relu")
+        if last_stride == 1:  # last stage keeps 4x4 instead of halving to 2x2
             resnet.layer4[0].conv1.stride = (1, 1)
             resnet.layer4[0].downsample[0].stride = (1, 1)
         self.radius = radius
-        self.features = nn.Sequential(*list(resnet.children())[:-2])  # every layer before the average pooling
-        self.fc = resnet.fc  # the last layer: 512 features -> 8 defect scores (or one score per combination)
+        self.features = nn.Sequential(*list(resnet.children())[:-2])  # all layers before the average pooling
+        self.fc = resnet.fc  # 512 features -> 8 defect scores (or one per combination)
 
-        # per-defect queries: one learned vector per defect type, compared with the features at every position;
-        # a softmax turns the matches into weights. They start at zero = equal weights = the usual average pooling
+        # one learned query per defect; zeros at the start = equal weights = average pooling
         self.queries = nn.Parameter(torch.zeros(8, 512)) if defect_queries else None
-        # count head: how many defects the map has (0 to 4 in MixedWM38)
+        # number of defects, 0 to 4
         self.count_fc = nn.Linear(512, 5) if count_head else None
 
     def forward(self, x):
         if self.radius:
             x = add_radius(x)
         f = self.features(x)  # (batch, 512, 2, 2), or (batch, 512, 4, 4) with last_stride=1
-        pooled = f.mean(dim=(2, 3))  # (batch, 512): the average over all positions
+        pooled = f.mean(dim=(2, 3))  # (batch, 512)
         if self.queries is None:
             out = self.fc(pooled)
         else:
@@ -49,7 +47,7 @@ class WaferNet(nn.Module):
             f = f.flatten(2)  # (batch, 512, positions)
             weights = torch.softmax(self.queries @ f / 512 ** 0.5, dim=-1)  # (batch, 8, positions): where each looks
             self.attention = weights.detach().unflatten(-1, (h, w))  # kept so show_attention.py can draw it
-            per_defect = weights @ f.transpose(1, 2)  # (batch, 8, 512): one pooled feature vector per defect
+            per_defect = weights @ f.transpose(1, 2)  # (batch, 8, 512)
             out = (per_defect * self.fc.weight).sum(-1) + self.fc.bias  # defect j is scored by row j of the last layer
         if self.count_fc is not None:
             out = torch.cat([out, self.count_fc(pooled)], dim=1)  # 8 defect scores, then 5 count scores
@@ -57,7 +55,7 @@ class WaferNet(nn.Module):
 
 
 class ConvNeXtNet(nn.Module):
-    """A second, quite different network: torchvision's ConvNeXt-Tiny (random starting weights) for 52x52 maps."""
+    """ConvNeXt-Tiny (torchvision, not pretrained) for 52x52 maps."""
 
     def __init__(self, outputs=8):
         super().__init__()
@@ -80,7 +78,7 @@ def add_model_args(parser):
 
 
 def build_model(args, n_combinations=38):
-    """The network the switches ask for. The softmax head needs the number of real combinations (38 in MixedWM38)."""
+    """Builds the network the switches ask for; the softmax head needs the number of combinations."""
     outputs = n_combinations if args.head == "softmax" else 8
     if args.arch == "convnext_tiny":
         assert not (args.radius or args.defect_queries or args.count_head), "these switches are for the ResNet-18"
