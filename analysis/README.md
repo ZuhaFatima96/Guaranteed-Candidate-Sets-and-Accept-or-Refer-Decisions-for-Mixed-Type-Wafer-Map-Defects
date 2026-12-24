@@ -9,7 +9,10 @@ normal CPU in about ten minutes.
    folder, so that `results/` sits next to `analysis/`.
 2. Install the packages: `pip install -r requirements.txt` (from the top folder).
 3. Run the scripts below from this folder, in this order. Each writes CSV files to `analysis/out/`, which you can
-   compare with the copies in `results/tables/`.
+   compare with the copies in `results/tables/`. The scripts in `../figures/` then draw the figures from these
+   files. `python run_all.py` in the top folder does all of it.
+
+Figure numbers below are the paper's (the Results and Discussion report numbers Figs. 3-5 as Figs. 1-3).
 
 ## Scripts
 
@@ -19,7 +22,7 @@ normal CPU in about ten minutes.
 | `step2_table.py` | `main_table.csv`, `plain_accuracy.csv`, `without_copies.csv` | Table I, Section V-A |
 | `step3_turned.py` | `turned_table.csv`, `turned_all.csv` | Table I (worst turn), Section V-B, supplementary Fig. S1 |
 | `step5_sets.py` | `sets_table.csv`, `sets_by_group.csv`, `sets_per_combination.csv` | Table II, Fig. 3, Section V-C |
-| `step6_accept.py` | `accept_refer.csv` | the accept rule (Learn then Test, Section III-E), used by the later steps |
+| `step6_accept.py` | `accept_refer.csv` | the accept rule (Learn then Test, Section III-E), used by the later steps; also prints how many error-free calibration maps each target needs |
 | `step7_baselines.py` | `fixed_cutoff_vs_guarantee.csv`, `accept_by_seed.csv`, `accuracy_by_run.csv`, `ensembles.csv` | Tables III and IV, Fig. 4b, Section V-D, supplementary Fig. S3 |
 | `step9_per_class.py` | `per_class_coverage.csv` | Section VI |
 | `step10_timing.py` | `timing.csv` | Section V-H |
@@ -33,7 +36,7 @@ normal CPU in about ten minutes.
 | `step13_examples.py` | `example_maps.npz`, `example_maps.json` | supplementary Fig. S2 |
 | `step14_variants.py` | `set_variants.csv`, `rule_variants.csv` | other set rules and other ways of choosing the accept threshold (supplementary material) |
 | `step15_more_checks.py` | `mcnemar.csv`, `escapes_*.csv`, `natural_prevalence.csv` | paired tests, escapes by defect type (supplementary material) |
-| `extra1_matched_baselines.py` | `matched_baselines.csv`, `table1_new_rows.csv` | 38-class softmax and RDP-Net with rotation training (notebook `matched_baselines`) |
+| `extra1_matched_baselines.py` | `matched_baselines.csv`, `table1_new_rows.csv` | 38-class softmax and RDP-Net with rotation training, and their Welch tests in Table I (notebook `matched_baselines`) |
 | `extra2_unseen_and_convnext.py` | `unseen_*.csv`, `convnext.csv` | combinations never seen in training (Fig. 5a), ConvNeXt-Tiny (notebook `unseen_combinations_convnext`) |
 | `extra3_wm811k_checks.py` | `lot_halves.csv`, `wm811k_variants.csv`, `finetune_v2.csv` | WM-811K: halves by lot, 9-class softmax, resizing (Table IV), fine-tuning (Fig. 5b-c) (notebook `wm811k_extra_checks`) |
 | `table3.py` | `table3.csv` | Table III in one file, with the cut-off escapes of Fig. 4c (collects steps 7 and wm3) |

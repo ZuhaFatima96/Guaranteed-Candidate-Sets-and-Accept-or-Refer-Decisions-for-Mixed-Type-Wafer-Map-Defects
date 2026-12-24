@@ -40,7 +40,9 @@ Switches used only for comparisons and checks:
 | `show_attention.py` | Draws where each defect query looked |
 | `check_duplicates.py` | Looks for repeated maps and test maps that also appear in training |
 | `prepare_wm811k.py` | Converts WM-811K (real fab maps, one defect type each) to the same format, split by lot |
-| `analysis/` | Scripts that make every table and figure of the paper from the saved results (no GPU) |
+| `analysis/` | Scripts that turn the saved results into every table and number of the paper (no GPU) |
+| `figures/` | Scripts that draw the paper's data figures from the analysis output |
+| `run_all.py` | Runs every analysis script, then every figure script, in order |
 | `notebooks/` | The Kaggle notebooks that trained the models |
 
 ## Running
@@ -71,12 +73,96 @@ Fine-tuning a saved model on a few labelled maps, for example 500 WM-811K maps:
 python train.py --data wm811k.npz --out runs/ft500 --augment --init runs/final/best.pt --train-limit 500 --lr 1e-4
 ```
 
-## Reproducing the paper's tables
+## Reproducing the results
 
-Every run's logs and test probabilities are in `Candidate-Sets_results.zip` on this repository's Releases page. Unzip
-it here, so that `results/` sits next to `analysis/`, then run the scripts in `analysis/` in the order its README gives.
-They need no GPU, and every table comes out identical to the paper's and its supplementary material's (timing
-aside, which depends on the computer).
+The raw results, every run's logs and test probabilities, are in `Candidate-Sets_results.zip`, attached to the
+release `d3-final` on this repository's Releases page. Unzip it in this folder, so that `results/` sits next to
+`analysis/`, then:
+
+```
+pip install -r requirements.txt
+python run_all.py
+```
+
+`run_all.py` runs the scripts in `analysis/` in order, each writing CSV files to `analysis/out/`, then the scripts
+in `figures/`, each drawing one figure into `figures/out/` (PDF, SVG and PNG). It needs no GPU and takes about ten
+minutes. Every table comes out identical to its copy in `results/tables/`, except `timing.csv`, which depends on the
+computer. `step13_examples.py` and `make_fig_examples.py` (supplementary Fig. S2) also need the WM-811K maps: make
+`wm811k.npz` first with `prepare_wm811k.py` (see Running).
+
+### Commands for each table and figure
+
+These are the tables and figures of the Results and Discussion section (the CS877 Deliverable 3 report, which
+numbers the paper's Figs. 3-5 as Figs. 1-3). Each block runs on its own, from a fresh `analysis/out/`; the comments
+say which file holds which part.
+
+**Table I: accuracy on MixedWM38**
+
+```
+cd analysis
+python step1_runs.py                  # all_runs.csv: every run's scores
+python step2_table.py                 # main_table.csv (RDP-Net, plain ResNet-18, radius, final), plain_accuracy.csv;
+                                      #   prints the Welch tests against RDP-Net and the plain ResNet-18
+python step3_turned.py                # turned_table.csv: worst turn
+python step7_baselines.py             # ensembles.csv: the ensemble of the five final models
+python step12_checks.py               # macro_f1.csv: macro F1
+python extra1_matched_baselines.py    # table1_new_rows.csv: RDP-Net + rotations and the 38-class softmax;
+                                      #   prints their Welch tests
+python extra2_unseen_and_convnext.py  # convnext.csv: ConvNeXt-Tiny
+```
+
+**Table II: candidate sets on MixedWM38**
+
+```
+cd analysis
+python step5_sets.py                  # sets_table.csv (rows at the 99.5% target)
+```
+
+**Table III: accept or refer**
+
+```
+cd analysis
+python step7_baselines.py             # accept_by_seed.csv, accuracy_by_run.csv
+python wm3_shift.py                   # shift_*.csv: the MixedWM38 model on WM-811K
+python table3.py                      # table3.csv: the whole table
+```
+
+**Table IV: WM-811K**
+
+```
+cd analysis
+python wm1_tables.py                  # wm811k_main_table.csv: accuracy, plain accuracy
+python step12_checks.py               # macro_f1.csv: macro F1
+python wm2_sets.py                    # wm811k_sets.csv, wm811k_accept_refer.csv: set size, one answer, accepted
+python extra3_wm811k_checks.py        # wm811k_variants.csv (9-class softmax, resizing), lot_halves.csv
+python wm5_random_split.py            # random_vs_lot_split.csv: random split and exact copies
+```
+
+**Fig. 3 of the paper (report Fig. 1): candidate sets**
+
+```
+cd analysis && python step5_sets.py
+cd ../figures && python make_fig_sets.py      # figures/out/fig_sets.pdf
+```
+
+**Fig. 4 of the paper (report Fig. 2): which wafers can be trusted**
+
+```
+cd analysis && python fig_data.py && python step7_baselines.py && python wm3_shift.py && python table3.py
+cd ../figures && python make_fig_trust.py     # figures/out/fig_trust.pdf
+```
+
+**Fig. 5 of the paper (report Fig. 3): beyond the training data**
+
+```
+cd analysis && python step7_baselines.py && python extra2_unseen_and_convnext.py && python extra3_wm811k_checks.py
+cd ../figures && python make_fig_beyond.py    # figures/out/fig_beyond.pdf
+```
+
+The supplementary figures come the same way: Fig. S1 from `step3_turned.py` and `make_fig_turned.py`, Fig. S2 from
+`step13_examples.py` and `make_fig_examples.py`, Fig. S3 from `step7_baselines.py` and `make_fig_accept.py`.
+Numbers given only in the text come from the scripts listed in `analysis/README.md`; for example,
+`step6_accept.py` prints how many error-free calibration maps each guaranteed error rate needs.
 
 The `notebooks/` folder holds the Kaggle notebooks that trained every model; `notebooks/README.md` says which
 results each one made.

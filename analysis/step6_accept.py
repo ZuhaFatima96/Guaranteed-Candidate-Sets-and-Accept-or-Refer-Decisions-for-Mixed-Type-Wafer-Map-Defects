@@ -45,6 +45,14 @@ def choose_threshold(conf, wrong, r, starts=STARTS):
     return min(passed) if passed else np.inf
 
 
+def maps_needed(r, errors=0):
+    """Fewest accepted calibration maps, with this many errors among them, whose bound at 0.05/13 falls below r."""
+    n = errors + 1
+    while beta.ppf(1 - DELTA / len(STARTS), errors + 1, n - errors) >= r:
+        n += 1
+    return n
+
+
 def choose_threshold_sgr(conf, wrong, r):
     """The earlier rule: binary search of selection with guaranteed risk (12 tests at 0.05/12). Infinity if none passes."""
     sorted_conf = np.sort(conf)
@@ -105,6 +113,9 @@ def main():
     pd.set_option("display.width", 250)
     print(table.to_string(index=False))
     print("\n(± is the sd over seeds of each seed's mean over 200 random halves)")
+    for r in TARGETS:
+        print(f"certifying {100 * r:.1f}% needs at least {maps_needed(r)} accepted calibration maps with no error "
+              f"({maps_needed(r, 1)} with one)")
 
 
 if __name__ == "__main__":

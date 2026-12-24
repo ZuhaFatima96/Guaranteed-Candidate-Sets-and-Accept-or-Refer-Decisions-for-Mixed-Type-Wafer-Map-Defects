@@ -1,10 +1,12 @@
 """Extra 1: matched baselines on MixedWM38 (38-class softmax, RDP-Net, RDP-Net trained with rotations) next to
 the final model: accuracy, 99.5% sets, and accept at <= 1% from step 7 (run it first). Writes
-out/matched_baselines*.csv, out/table1_new_rows.csv and out/mcnemar_softmax.csv."""
+out/matched_baselines*.csv, out/table1_new_rows.csv and out/mcnemar_softmax.csv, and prints the Welch tests of
+Table I against the final model."""
 import os
 
 import numpy as np
 import pandas as pd
+from scipy.stats import ttest_ind
 
 from common import MATCHED, OUT, rdpnet_runs, which
 from extra_common import accuracy_scores, combination_probs, halves, mean_sd, table3
@@ -83,6 +85,10 @@ if __name__ == "__main__":
         print(f"{model:40s} seed {seed:4d}: acc {row['acc']:.2f}, accepted at 1% {row['accepted_1pct']:.1f}")
     d = pd.DataFrame(rows)
     d.to_csv(os.path.join(OUT, "matched_baselines_runs.csv"), index=False)
+    ours = d[d.model == "Ours: final, 8 views"].acc
+    for other in ["RDP-Net + rotation training, 8 views", "38-class softmax, 8 views"]:
+        p = ttest_ind(ours, d[d.model == other].acc, equal_var=False).pvalue
+        print(f"Welch p, final model against {other}: {p:.2f}")
     table = []
     for model, g in d.groupby("model", sort=False):
         table.append({"Model": model, "Seeds": len(g), "Accuracy (%)": mean_sd(g.acc), "Plain accuracy (%)": mean_sd(g.plain),

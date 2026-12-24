@@ -1,6 +1,6 @@
 """Step 13: six real WM-811K test maps for the examples figure, with the 99% candidate set and the accept decision
 (error <= 1%) calibrated on the other half of the test maps; each is the first map of its kind in a seeded
-random order. Writes example_maps.npz and example_maps.json to the paper's figures/data folder."""
+random order. Writes out/example_maps.npz and out/example_maps.json."""
 import json
 import os
 
